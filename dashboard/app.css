@@ -110,7 +110,7 @@ td.name .slug { color: var(--faint); font-family: var(--mono); font-size: 11px; 
 .kv .k { color: var(--muted); }
 .kv .v { font-family: var(--mono); }
 .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
-.steps li { padding: 8px 0 8px 30px; position: relative; border-bottom: 1px dashed #17202c; font-size: 13.3px; }
+.steps li { padding: 6px 0 6px 30px; position: relative; border-bottom: 1px dashed #17202c; font-size: 13.3px; }
 .steps li:last-child { border-bottom: 0; }
 .steps li::before {
   counter-increment: step; content: counter(step);
@@ -136,3 +136,10 @@ svg text { font-family: var(--mono); }
 footer { color: var(--faint); font-size: 12px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
 footer .mono { font-family: var(--mono); }
 @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+.badge{font-family:var(--mono);font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:.5px;vertical-align:middle}
+.v-farm{background:var(--signal-dim);color:var(--signal)}
+.v-marg{background:#3a2f10;color:var(--amber)}
+.v-wait{background:#33191c;color:var(--red)}
+.detail h2 .badge{font-size:12px}
+.controls #csv{background:var(--panel-2);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+.kv input{background:var(--panel-2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font-family:var(--mono)}

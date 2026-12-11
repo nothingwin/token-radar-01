@@ -74,9 +74,8 @@ check('dashboard names no network address', networkRefs.length === 0, networkRef
 const radar = JSON.parse(a.data.replace(/^window\.RADAR = /, '').replace(/;\n$/, ''));
 check('all 758 protocols accounted', radar.stats.ranked + radar.stats.set_aside + radar.stats.live === radar.stats.protocols,
   `${radar.stats.ranked} ranked + ${radar.stats.set_aside} aside + ${radar.stats.live} live = ${radar.stats.protocols}`);
-console.log(`\nmodel evidence: peers=${radar.stats.peers} R2=${radar.stats.value.r_squared} resid_sd=${radar.stats.value.residual_sd} ` +
-  `heldout RMSE base=${radar.stats.value.heldout_base} full=${radar.stats.value.heldout_full} growth_admitted=${radar.stats.value.growth_admitted} ` +
-  `age_admitted=${radar.stats.value.age_admitted} odds AUC=${radar.stats.odds.auc}`);
+console.log(`\nmodel evidence: peers=${radar.stats.peers} WF med miss x${radar.stats.value.wf_med_miss} vs starter x${radar.stats.value.wf_starter_med_miss} ` +
+  `heldout med miss x${radar.stats.value.heldout_med_miss} odds AUC=${radar.stats.odds.auc} Brier=${radar.stats.odds.brier} farm=${JSON.stringify(radar.stats.farm_counts)}`);
 console.log('top 5:');
 for (const r of rows.slice(0, 5)) console.log(`  #${r.rank} ${r.name} — TVL $${(r.tvl_usd / 1e9).toFixed(2)}B → implied $${(r.implied_value_usd / 1e6).toFixed(1)}M, odds ${r.token_odds}, range #${r.rank_range.low}–${r.rank_range.high}${r.watchlist ? ' ★' : ''}`);
 

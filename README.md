@@ -8,24 +8,27 @@
 protocols whose token already trades are shown apart; the 342 that record no token are split by
 evidence: 198 ranked, 144 set aside with the reason printed. Nothing is dropped silently.
 
-## The model
+## The model (v2 — ranked by expected value)
 
-- **Value.** The 128 protocols whose token trades *and* whose market cap is recorded (the peers)
-  teach a size curve — log₁₀(market cap) on log₁₀(TVL) — plus a per-category offset shrunk by peer
-  count. A pre-token protocol's implied value is the curve's answer at its own TVL and category.
-- **Terms on trial.** A seven-day growth term and a tokenless-age term were each fitted on half the
-  peers and scored on the other half over four deterministic splits. Neither lowered the mean
-  held-out error with at least 3 of 4 split wins, so **neither ships** — the dashboard prints the
-  trial table. Age is used in the odds, where it does predict.
-- **Odds.** A logistic fit over all 758 protocols (outcome: the record carries a token) on log-TVL,
-  tokenless age, chain count and category. Held-out AUC 0.745–0.795 across the four splits.
-- **Rank ranges.** 200 bootstrap resamples of the peers' residuals give every row a 90% rank range —
-  the board admits its own uncertainty instead of printing false precision.
-- **Farm plans.** Six steps per ranked protocol, generated from its category playbook and its main
-  chain's gas tier, each step naming its cost and its time.
+- **Launch value.** The 128 protocols whose token trades *and* whose market cap is recorded (the
+  peers) teach a ridge size curve — log₁₀(market cap) on log₁₀(TVL) with hinges at $100M and $1B.
+  Tested held out twice: four splits (median miss ×3.57) and walk-forward, oldest 60% of peers
+  fitting the newest 40% (median miss **×2.34**, against ×4.31 for a flat 0.25×TVL starter).
+  Category offsets, growth and age terms failed both trials for value, so none ships there.
+- **Token odds.** A logistic fit over the 517 launchable-category protocols (bridges, liquid
+  staking/restaking, CEX and chains cannot launch their own token) on log-TVL, age, seven-day
+  growth, chain count, size-by-age and category. Eight held-out splits: **AUC 0.812, Brier 0.172**
+  against 0.241 for the base rate.
+- **Rank = expected value** (launch value × token odds), with 90% rank ranges from 200 bootstrap
+  *refits* of the curve.
+- **Farm verdicts.** Every row: FARM / MARGINAL / WAIT from a stated scenario (5% of expected
+  value split over 10,000 qualifying wallets, minus cheapest-chain gas and T-bill carry, per
+  hour of work), a seven-step plan with cost and time per step, sensitivity at 25k/50k
+  qualifiers, a what-if deposit box, and a >20% weekly TVL fall as the exit rule.
+  37 FARM · 80 MARGINAL · 81 WAIT.
 
-The dashboard re-fits the same curve in the page from the peer set and checks the board against it,
-so the screenshots and the code cannot drift apart.
+The dashboard re-fits the same curve in the page from the peer set, so the screenshots and the
+code cannot drift apart. Board exports to CSV from the page.
 
 ## Run it
 

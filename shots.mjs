@@ -34,7 +34,7 @@ try {
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/detail.png') });
 
-  await page.goto(`${base}?watch=1`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}?verdict=FARM`, { waitUntil: 'networkidle' });
   await page.waitForSelector('tbody tr');
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/filtered.png') });

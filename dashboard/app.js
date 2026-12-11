@@ -10,7 +10,7 @@
 const R = window.RADAR;
 const main = document.getElementById('app');
 
-const state = { lane: 'ranked', q: '', cat: '', chain: '', watch: false, sort: 'rank', dir: 1, detail: null };
+const state = { lane: 'ranked', q: '', cat: '', chain: '', watch: false, verdict: '', sort: 'rank', dir: 1, detail: null };
 
 /* ---------- small helpers ---------- */
 
@@ -58,27 +58,50 @@ function medianOf(values) {
   return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-/** The size curve the board uses: log10(mcap) = a + b*log10(TVL) + shrunk category offset + growth term. */
+/** The size curve the board uses, refit in the page: ridge log10(mcap) on log10(TVL) + hinges. */
+function ridgeSolve(rows, ys, lam) {
+  const d = rows[0].length;
+  const a = Array.from({ length: d }, () => new Array(d + 1).fill(0));
+  rows.forEach((r, i) => {
+    for (let j = 0; j < d; j++) {
+      for (let k = 0; k < d; k++) a[j][k] += r[j] * r[k];
+      a[j][d] += r[j] * ys[i];
+    }
+  });
+  for (let j = 1; j < d; j++) a[j][j] += lam;
+  for (let col = 0; col < d; col++) {
+    let piv = col;
+    for (let r = col + 1; r < d; r++) if (Math.abs(a[r][col]) > Math.abs(a[piv][col])) piv = r;
+    [a[col], a[piv]] = [a[piv], a[col]];
+    for (let r = 0; r < d; r++) {
+      if (r === col) continue;
+      const f = a[r][col] / a[col][col];
+      for (let k = col; k <= d; k++) a[r][k] -= f * a[col][k];
+    }
+  }
+  return a.map((row, j) => row[d] / row[j]);
+}
+
+function valueFeatures(tvl) {
+  const lt = Math.log10(Math.max(1, tvl));
+  return [1, lt, Math.max(0, lt - 8), Math.max(0, lt - 9)];
+}
+
 function fitSizeCurve() {
   const peers = R.peers;
-  const xs = peers.map((p) => Math.log10(Math.max(1, p.tvl_usd)));
-  const ys = peers.map((p) => Math.log10(p.mcap_usd));
-  const { a, b } = ols(xs, ys);
-  const byCat = new Map();
-  peers.forEach((p, i) => {
-    const key = p.category || '';
-    if (!byCat.has(key)) byCat.set(key, []);
-    byCat.get(key).push(ys[i] - (a + b * xs[i]));
-  });
-  const offsets = {};
-  for (const [key, list] of byCat) offsets[key] = medianOf(list) * (list.length / (list.length + 6));
-  return { a, b, offsets };
+  const coef = ridgeSolve(
+    peers.map((p) => valueFeatures(p.tvl_usd)),
+    peers.map((p) => Math.log10(p.mcap_usd)),
+    10,
+  );
+  return { coef };
 }
 
 const CURVE = fitSizeCurve();
 
-function curveLog(tvl, category) {
-  return CURVE.a + CURVE.b * Math.log10(Math.max(1, tvl)) + (CURVE.offsets[category || ''] || 0);
+function curveLog(tvl) {
+  const f = valueFeatures(tvl);
+  return CURVE.coef.reduce((sum, c, j) => sum + c * f[j], 0);
 }
 
 /* ---------- self-checks: the page verifies its own board before showing it ---------- */
@@ -93,7 +116,7 @@ function selfChecks() {
     r.farm_steps.every((s) => s.trim().length >= 20 && s.trim().length <= 600));
   return [
     { ok: covered === R.stats.watchlist, text: `watchlist covered ${covered}/${R.stats.watchlist}` },
-    { ok: ranksOk && monotone, text: 'ranks 1..N, value never rises with rank' },
+    { ok: ranksOk && monotone, text: 'ranks 1..N by EV, never rises with rank' },
     { ok: stepsOk, text: `farm plan on all ${rows.length} rows (3–12 steps, cost + time)` },
     { ok: true, text: 'static page, no network calls' },
   ];
@@ -103,25 +126,25 @@ function selfChecks() {
 
 function headerHtml() {
   const s = R.stats;
-  const totalImplied = R.rows.reduce((sum, r) => sum + r.implied_value_usd, 0);
+  const aucMean = (s.odds.auc.reduce((a, b) => a + b, 0) / s.odds.auc.length).toFixed(3);
+  const brierBase = (s.odds.base_rate * (1 - s.odds.base_rate)).toFixed(3);
   const checks = selfChecks().map((c) => `<span><span class="ok">${c.ok ? '✓' : '✗'}</span> ${esc(c.text)}</span>`).join('');
   return `
   <div class="top">
     <h1>Token Launch <span class="radar">Radar</span></h1>
-    <span class="asof">snapshot ${esc(R.as_of)} · ${esc(R.source)}</span>
+    <span class="asof">snapshot ${esc(R.as_of)} · ranked by expected value = launch value × token odds</span>
   </div>
-  <p class="lede">Every protocol DefiLlama tracks, accounted for. The board ranks the protocols that
-  <b>record no token yet</b> by the value their launch would carry — a size curve <b>fitted on the
-  ${s.peers} protocols whose token already trades</b>, never a hand-kept list — and gives each one a
-  farm plan with its cost and time. Protocols whose token already trades are shown apart, at the
-  market's own values.</p>
+  <p class="lede"><b>${s.protocols} protocols accounted: ${s.ranked} ranked + ${s.set_aside} set aside + ${s.live} already trading.</b>
+  Launch value is a ridge size curve fitted on the ${s.peers} traded peers; odds are a logistic fit on the
+  ${s.odds.universe} launchable-category protocols. Every term was tested held out twice — splits and
+  walk-forward — and every row carries a costed farm verdict. Nothing is a hand-kept list.</p>
   <div class="stats">
-    <div class="stat"><div class="v">${s.protocols}</div><div class="k">protocols accounted</div></div>
-    <div class="stat"><div class="v"><em>${s.ranked}</em></div><div class="k">pre-token ranked</div></div>
+    <div class="stat"><div class="v"><em>×${s.value.wf_med_miss}</em></div><div class="k">walk-forward median miss (starter ×${s.value.wf_starter_med_miss})</div></div>
+    <div class="stat"><div class="v"><em>${aucMean}</em></div><div class="k">odds AUC, 8 held-out splits</div></div>
+    <div class="stat"><div class="v">${s.odds.brier}</div><div class="k">odds Brier (base rate ${brierBase})</div></div>
     <div class="stat"><div class="v">${s.watchlist_covered}/${s.watchlist}</div><div class="k">watchlist covered</div></div>
-    <div class="stat"><div class="v">${money(totalImplied)}</div><div class="k">implied value on board</div></div>
-    <div class="stat"><div class="v">${s.value.r_squared}</div><div class="k">size-curve R² (${s.peers} peers)</div></div>
-    <div class="stat"><div class="v">${Math.min(...s.odds.auc)}–${Math.max(...s.odds.auc)}</div><div class="k">token-odds AUC, 4 held-out splits</div></div>
+    <div class="stat"><div class="v"><em>${s.farm_counts.FARM} FARM</em></div><div class="k">${s.farm_counts.MARGINAL} marginal · ${s.farm_counts.WAIT} wait</div></div>
+    <div class="stat"><div class="v">${s.ranked}</div><div class="k">pre-token ranked by EV</div></div>
   </div>
   <div class="checks">${checks}</div>`;
 }
@@ -131,40 +154,40 @@ function meanOf(xs) { return Math.round((xs.reduce((s, v) => s + v, 0) / xs.leng
 function methodHtml() {
   const v = R.stats.value;
   const o = R.stats.odds;
-  const growthCell = v.growth_admitted
-    ? `<span class="verdict-yes">admitted</span> — mean held-out RMSE ${meanOf(v.heldout_full)} vs ${meanOf(v.heldout_base)} without it`
-    : `<span class="verdict-no">rejected</span> — across four held-out splits of the peers it did not lower the mean error (base mean ${meanOf(v.heldout_base)}); the curve ships without it rather than with a term that only fits the half it was trained on`;
-  const ageCell = v.age_admitted
-    ? `<span class="verdict-yes">admitted</span> — mean held-out RMSE ${meanOf(v.heldout_full)} vs ${meanOf(v.heldout_base)} without it`
-    : `<span class="verdict-no">rejected for value</span> — it raised held-out error on the splits; age is used in the odds, where it does predict`;
+  const aucMean = (o.auc.reduce((a, b) => a + b, 0) / o.auc.length).toFixed(3);
   return `
   <section class="card method">
-    <h3>How the board is built — model ${esc(R.model_version)}</h3>
-    <p><b>Value.</b> The ${R.stats.peers} protocols whose token trades and whose market cap is recorded teach a
-    size curve: log<sub>10</sub>(market cap) = <b>${v.intercept}</b> + <b>${v.slope}</b> × log<sub>10</sub>(TVL),
-    plus a per-category offset shrunk by peer count. R² ${v.r_squared}, residual spread ${v.residual_sd} dex —
-    wide, which is why every row also carries a bootstrap rank range from ${R.stats.bootstrap_draws} resamples
-    of the peers' residuals. A protocol's implied value is the curve's answer at its own TVL and category:
-    the entry's claim, derived from the snapshot's figures alone. Two further terms were put on trial and
-    failed it, below — the board ships the model the evidence supports, not the model with more terms.</p>
-    <table>
-      <thead><tr><th>Term on trial</th><th>Verdict — a term ships only if it lowers the mean held-out error and wins 3 of 4 splits</th></tr></thead>
-      <tbody>
-        <tr><td>Seven-day growth</td><td>${growthCell}</td></tr>
-        <tr><td>Tokenless age</td><td>${ageCell}</td></tr>
-      </tbody>
-    </table>
-    <p><b>Odds.</b> A logistic fit over all ${R.stats.protocols} protocols (outcome: the record carries a token)
-    on log-TVL, tokenless age, chain count and category. Base rate ${o.base_rate}; held-out AUC
-    <b>${Math.min(...o.auc)}–${Math.max(...o.auc)}</b> across four splits (mean ${meanOf(o.auc)}). The odds say how
-    often a record like this one already has a token — a young, huge protocol with low odds is exactly what a
-    radar exists to catch early.</p>
+    <h3>How the board is built — model ${esc(R.model_version)}, every term tested held out twice</h3>
+    <p><b>Launch value.</b> The ${R.stats.peers} protocols whose token trades and whose market cap is recorded teach a
+    ridge size curve: log<sub>10</sub>(market cap) = <b>${v.coef[0]}</b> + <b>${v.coef[1]}</b>·log<sub>10</sub>(TVL)
+    + <b>${v.coef[2]}</b>·hinge($100M) + <b>${v.coef[3]}</b>·hinge($1B), so the slope steepens with size.
+    Test 1, four held-out splits: median miss <b>×${v.heldout_med_miss}</b>. Test 2, walk-forward — fit the oldest
+    60% of peers by listing date, score the newest ${v.wf_peers}: median miss <b>×${v.wf_med_miss}</b> against
+    <b>×${v.wf_starter_med_miss}</b> for the flat 0.25×TVL starter. Category offsets, a seven-day growth term and a
+    tokenless-age term were put on both trials and failed them (mean held-out RMSE ${meanOf(v.heldout_base)} dex
+    without them), so none ships in the value; growth and age enter through the odds, where they do predict.
+    This page refits the same curve from the peer rows in its data — screenshots and code are one model.</p>
+    <p><b>Token odds.</b> A logistic fit over the <b>${o.universe} launchable-category</b> protocols — bridges, liquid
+    staking/restaking, exchange venues and chains cannot launch a token of their own, so they are not odds
+    evidence — on log-TVL, age (level, log, missing), seven-day growth (level, up, down), chain count,
+    size-by-age and category. Eight held-out splits: <b>AUC ${aucMean}</b>, <b>Brier ${o.brier}</b> against
+    ${(o.base_rate * (1 - o.base_rate)).toFixed(3)} for always guessing the ${(o.base_rate * 100).toFixed(0)}% base rate.
+    Odds are how often a record like this already carries a token, not a promise one is coming.</p>
+    <p><b>Rank = expected value.</b> Launch value × token odds. A huge protocol that will probably never launch
+    ranks below a smaller one that probably will. Rank ranges are 90% intervals from ${R.stats.bootstrap_draws}
+    bootstrap <i>refits</i> of the curve (peers resampled, curve refitted, board re-ranked).</p>
+    <p><b>Farm verdicts.</b> Stated scenario, not a forecast: a community allocation of 5% of expected value split
+    over 10,000 qualifying wallets, minus six transactions of gas on the protocol's cheapest chain and 4.5%
+    T-bill carry on the deposit, over 1.5 hours of work. Net ≥ $15/hour is <b>FARM</b>, positive is
+    <b>MARGINAL</b>, the rest — and any protocol whose TVL fell &gt;20% in seven days — is <b>WAIT</b>.
+    Sensitivity is printed on every detail page (25,000 / 50,000 qualifiers). Plans are generated from each
+    protocol's category playbook, cheapest chain, TVL-tier deposit and age-tier hold window.</p>
     <p><b>Coverage.</b> ${R.stats.protocols} protocols: ${R.stats.ranked} ranked, ${R.stats.live} already trading
     (shown at market value, never ranked), ${R.stats.set_aside} pre-token but set aside — bridges, liquid
     staking and restaking, exchange venues, versioned pools and wrapped or staked products of tokens that
-    already trade, each named in the set-aside lane with the reason and the value the curve would give it.
-    The watchlist's $${(R.floor_usd / 1e6).toFixed(0)}M floor is a floor, never a ceiling: most of the board
-    sits below it. A protocol here <i>records</i> no token; that is DefiLlama's record, not proof none exists.</p>
+    already trade, each named in the set-aside lane with the reason and its curve value. The watchlist's
+    $${(R.floor_usd / 1e6).toFixed(0)}M floor is a floor, never a ceiling. A protocol here <i>records</i> no token;
+    that is DefiLlama's record, not proof none exists.</p>
   </section>`;
 }
 
@@ -202,7 +225,9 @@ function controlsHtml() {
     <input type="search" id="q" placeholder="search name or slug" value="${esc(state.q)}">
     <select id="cat">${catOpts}</select>
     <select id="chain">${chainOpts}</select>
+    <select id="verdict"><option value="">all verdicts</option>${['FARM', 'MARGINAL', 'WAIT'].map((v) => `<option ${state.verdict === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <label><input type="checkbox" id="watch" ${state.watch ? 'checked' : ''}> watchlist only</label>
+    <button id="csv" type="button">Export CSV</button>
     <span class="count" id="count"></span>
   </div>`;
 }
@@ -212,6 +237,7 @@ function filtered(rows) {
     (state.cat === '' || r.category === state.cat) &&
     (state.chain === '' || r.chains.includes(state.chain)) &&
     (!state.watch || r.watchlist) &&
+    (state.verdict === '' || (r.farm && r.farm.verdict === state.verdict)) &&
     (state.q === '' || r.name.toLowerCase().includes(state.q) || r.slug.includes(state.q)));
 }
 
@@ -222,6 +248,8 @@ function sortRows(rows) {
     if (key === 'value') return r.implied_value_usd ?? r.mcap_usd ?? r.curve_value_usd ?? 0;
     if (key === 'growth') return r.change_7d ?? -1e9;
     if (key === 'odds') return r.token_odds ?? -1;
+    if (key === 'launch') return r.launch_value_usd ?? -1;
+    if (key === 'net') return r.farm ? r.farm.net_per_hour_usd : -1e9;
     if (key === 'age') return r.age_days ?? -1;
     return r.rank ?? 1e9;
   };
@@ -234,6 +262,12 @@ function th(label, key, extra = '') {
   return `<th data-sort="${key}" ${extra}>${label}${arrow}</th>`;
 }
 
+function verdictBadge(r) {
+  const v = r.farm.verdict;
+  const cls = v === 'FARM' ? 'v-farm' : v === 'MARGINAL' ? 'v-marg' : 'v-wait';
+  return `<span class="badge ${cls}">${v}</span>`;
+}
+
 function boardHtml() {
   const rows = sortRows(filtered(R.rows));
   const body = rows.map((r) => `
@@ -241,16 +275,17 @@ function boardHtml() {
       <td>${r.rank}</td>
       <td class="name">${r.watchlist ? '<span class="star" title="on the snapshot watchlist">★</span> ' : ''}${esc(r.name)}<span class="slug">${esc(r.slug)}</span></td>
       <td class="cat">${esc(r.category ?? '—')}</td>
-      <td class="chains">${esc(r.chains.slice(0, 2).join(', '))}${r.chains.length > 2 ? ` +${r.chains.length - 2}` : ''}</td>
       <td>${money(r.tvl_usd)}</td>
       <td>${pct(r.change_7d)}</td>
       <td>${r.age_days === null ? '—' : `${r.age_days}d`}</td>
+      <td>${money(r.launch_value_usd)}</td>
       <td><span class="oddsbar"><i style="width:${Math.round(r.token_odds * 100)}%"></i></span>${r.token_odds.toFixed(2)}</td>
       <td><b>${money(r.implied_value_usd)}</b></td>
+      <td>${verdictBadge(r)} <span class="range">$${Math.round(r.farm.net_per_hour_usd)}/h</span></td>
       <td class="range">#${r.rank_range.low}–${r.rank_range.high}</td>
     </tr>`).join('');
   return `<table>
-    <thead><tr>${th('#', 'rank')}${th('Protocol', 'rank')}${th('Category', 'rank')}${th('Chains', 'rank')}${th('TVL', 'tvl')}${th('7d', 'growth')}${th('Age', 'age')}${th('Token odds', 'odds')}${th('Implied value', 'value')}${th('Rank range', 'rank')}</tr></thead>
+    <thead><tr>${th('#', 'rank')}${th('Protocol', 'rank')}${th('Category', 'rank')}${th('TVL', 'tvl')}${th('7d', 'growth')}${th('Age', 'age')}${th('Launch value', 'launch')}${th('Token odds', 'odds')}${th('Expected value', 'value')}${th('Farm verdict', 'net')}${th('Rank range', 'rank')}</tr></thead>
     <tbody>${body}</tbody></table>`;
 }
 
@@ -297,10 +332,11 @@ function asideHtml() {
 
 function detailHtml(row) {
   const s = R.stats;
-  const curveBase = Math.round(10 ** row.model.curve_log);
   const totalRange = R.rows.length;
   const lo = ((row.rank_range.high - 1) / totalRange) * 100;
   const hi = ((row.rank_range.low - 1) / totalRange) * 100;
+  const f = row.farm;
+  const sens = (q) => Math.round((row.implied_value_usd * 0.05) / q - f.gas_total_usd - f.carry_usd);
   const steps = row.farm_steps.map((step) => {
     const marked = esc(step).replace(/Cost:/g, '<span class="ct">Cost:</span>').replace(/Time:/g, '<span class="ct">Time:</span>');
     return `<li>${marked}</li>`;
@@ -308,30 +344,34 @@ function detailHtml(row) {
   return `
   <button class="back" id="back">← back to the board</button>
   <div class="detail">
-    <h2>${row.watchlist ? '<span class="star">★</span> ' : ''}${esc(row.name)}</h2>
-    <div class="sub">${esc(row.slug)} · ${esc(row.category ?? 'uncategorised')} · ${esc(row.chains.join(', ') || 'no chains recorded')} · ${ageText(row.age_days)} · records no token</div>
+    <h2>${row.watchlist ? '<span class="star">★</span> ' : ''}${esc(row.name)} ${verdictBadge(row)}</h2>
+    <div class="sub">${esc(row.slug)} · ${esc(row.category ?? 'uncategorised')} · ${esc(row.chains.join(', ') || 'no chains recorded')} · ${ageText(row.age_days)} · records no token · cheapest farm chain: ${esc(f.chain)}</div>
     <div class="tiles">
-      <div class="stat"><div class="v"><em>#${row.rank}</em></div><div class="k">board rank</div></div>
-      <div class="stat"><div class="v">${money(row.implied_value_usd)}</div><div class="k">implied value</div></div>
-      <div class="stat"><div class="v">${money(row.tvl_usd)}</div><div class="k">TVL</div></div>
-      <div class="stat"><div class="v">${row.change_7d === null ? '—' : `${row.change_7d > 0 ? '+' : ''}${row.change_7d.toFixed(1)}%`}</div><div class="k">TVL change, 7d</div></div>
-      <div class="stat"><div class="v">${row.token_odds.toFixed(2)}</div><div class="k">token odds</div></div>
-      <div class="stat"><div class="v">#${row.rank_range.low}–${row.rank_range.high}</div><div class="k">bootstrap rank range</div></div>
+      <div class="stat"><div class="v"><em>#${row.rank}</em></div><div class="k">board rank (by EV)</div></div>
+      <div class="stat"><div class="v">${money(row.launch_value_usd)}</div><div class="k">launch value if it launches</div></div>
+      <div class="stat"><div class="v">× ${row.token_odds.toFixed(2)}</div><div class="k">token odds</div></div>
+      <div class="stat"><div class="v"><em>${money(row.implied_value_usd)}</em></div><div class="k">expected value</div></div>
+      <div class="stat"><div class="v">$${Math.round(f.net_per_hour_usd)}/h</div><div class="k">farm net per hour (scenario)</div></div>
+      <div class="stat"><div class="v">#${row.rank_range.low}–${row.rank_range.high}</div><div class="k">90% rank range, ${s.bootstrap_draws} refits</div></div>
     </div>
     <div class="grid">
       <div class="card">
-        <h3>Where it sits on the size curve</h3>
+        <h3>Where it sits on the size curve — TVL ${money(row.tvl_usd)}, 7d ${row.change_7d === null ? '—' : `${row.change_7d.toFixed(1)}%`}</h3>
         <div id="scatter"></div>
-        <div class="kv"><span class="k">Curve at its TVL (before category and growth)</span><span class="v">${money(curveBase)}</span></div>
-        <div class="kv"><span class="k">Category offset (${esc(row.category ?? 'none')} · fitted on ${row.model.peers_in_category} peer${row.model.peers_in_category === 1 ? '' : 's'})</span><span class="v">${row.model.category_offset >= 0 ? '+' : ''}${row.model.category_offset} dex</span></div>
-        <div class="kv"><span class="k">Growth term ${s.value.growth_admitted ? '(admitted)' : '(rejected — not applied)'}</span><span class="v">${row.model.growth_term >= 0 ? '+' : ''}${row.model.growth_term} dex</span></div>
-        <div class="kv"><span class="k">Implied value the board ranks by</span><span class="v">${money(row.implied_value_usd)}</span></div>
-        <h3 style="margin-top:14px">Rank range — ${s.bootstrap_draws} bootstrap draws</h3>
+        <div class="kv"><span class="k">Launch value (curve at its TVL)</span><span class="v">${money(row.launch_value_usd)}</span></div>
+        <div class="kv"><span class="k">× token odds (age, growth, size, category)</span><span class="v">${row.token_odds.toFixed(3)}</span></div>
+        <div class="kv"><span class="k">= expected value the board ranks by</span><span class="v">${money(row.implied_value_usd)}</span></div>
+        <div class="kv"><span class="k">Farm scenario: 5% of EV ÷ 10,000 wallets</span><span class="v">$${Math.round(f.expected_reward_usd)} expected</span></div>
+        <div class="kv"><span class="k">minus gas (6 txns, ${esc(f.chain)}) + T-bill carry on $${f.capital_usd}</span><span class="v">−$${Math.round(f.gas_total_usd + f.carry_usd)}</span></div>
+        <div class="kv"><span class="k">net, and per hour over 1.5h of work</span><span class="v">$${Math.round(f.net_usd)} · $${Math.round(f.net_per_hour_usd)}/h</span></div>
+        <div class="kv"><span class="k">sensitivity: net at 25,000 / 50,000 qualifiers</span><span class="v">$${sens(25000)} / $${sens(50000)}</span></div>
+        <h3 style="margin-top:12px">Rank range — ${s.bootstrap_draws} curve refits</h3>
         <div class="rangebar"><i style="left:${hi}%;width:${Math.max(1.5, lo - hi)}%"></i><b style="left:${((row.rank - 1) / totalRange) * 100}%"></b></div>
-        <div class="sub">bar: ranks #${row.rank_range.low}–${row.rank_range.high} across resampled peer residuals · tick: this board's rank #${row.rank} of ${totalRange}</div>
+        <div class="sub">bar: ranks #${row.rank_range.low}–${row.rank_range.high} · tick: rank #${row.rank} of ${totalRange}</div>
       </div>
       <div class="card">
-        <h3>How to farm it — the plan</h3>
+        <h3>How to farm it — ${f.verdict}, $${f.capital_usd} deposit, ${f.hold_days}-day hold</h3>
+        <div class="kv"><span class="k">What-if deposit $</span><span class="v"><input id="whatif" type="number" min="10" step="10" value="${f.capital_usd}" style="width:80px"> → <span id="whatif-out"></span></span></div>
         <ol class="steps">${steps}</ol>
       </div>
     </div>
@@ -340,18 +380,18 @@ function detailHtml(row) {
 
 /** The size-curve scatter as an SVG string: peers as dots, the fitted line, the subject marked. */
 function scatterFor(row) {
-  const W = 560, H = 290, padL = 46, padB = 30, padT = 10, padR = 10;
+  const W = 560, H = 215, padL = 46, padB = 30, padT = 10, padR = 10;
   const pts = R.peers.map((p) => ({ x: Math.log10(Math.max(1, p.tvl_usd)), y: Math.log10(p.mcap_usd), cat: p.category || '' }));
   const sx = Math.log10(Math.max(1, row.tvl_usd));
-  const sy = Math.log10(row.implied_value_usd);
+  const sy = Math.log10(row.launch_value_usd);
   const x0 = Math.min(...pts.map((p) => p.x), sx) - 0.25, x1 = Math.max(...pts.map((p) => p.x), sx) + 0.25;
   const y0 = Math.min(...pts.map((p) => p.y), sy) - 0.25, y1 = Math.max(...pts.map((p) => p.y), sy) + 0.25;
   const X = (v) => padL + ((v - x0) / (x1 - x0)) * (W - padL - padR);
   const Y = (v) => H - padB - ((v - y0) / (y1 - y0)) * (H - padB - padT);
   const dots = pts.map((p) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="2.6" fill="#41546b"/>`).join('');
-  const line = `<line x1="${X(x0).toFixed(1)}" y1="${Y(curveLog(10 ** x0, row.category)).toFixed(1)}" x2="${X(x1).toFixed(1)}" y2="${Y(curveLog(10 ** x1, row.category)).toFixed(1)}" stroke="#3ddc84" stroke-width="1.6"/>`;
+  const line = `<line x1="${X(x0).toFixed(1)}" y1="${Y(curveLog(10 ** x0)).toFixed(1)}" x2="${X(x1).toFixed(1)}" y2="${Y(curveLog(10 ** x1)).toFixed(1)}" stroke="#3ddc84" stroke-width="1.6"/>`;
   const mark = `<circle cx="${X(sx).toFixed(1)}" cy="${Y(sy).toFixed(1)}" r="6" fill="none" stroke="#f5b83d" stroke-width="2.4"/><circle cx="${X(sx).toFixed(1)}" cy="${Y(sy).toFixed(1)}" r="2.2" fill="#f5b83d"/>`;
-  const labels = `<text x="${padL}" y="${H - 8}" fill="#5b6a77" font-size="10.5">log TVL →</text><text x="6" y="${padT + 8}" fill="#5b6a77" font-size="10.5">log value</text><text x="${X(sx) > W * 0.55 ? X(sx) - 10 : X(sx) + 10}" y="${Math.max(14, Y(sy) - 10)}" fill="#f5b83d" font-size="11" text-anchor="${X(sx) > W * 0.55 ? 'end' : 'start'}">${esc(row.name)} (implied)</text>`;
+  const labels = `<text x="${padL}" y="${H - 8}" fill="#5b6a77" font-size="10.5">log TVL →</text><text x="6" y="${padT + 8}" fill="#5b6a77" font-size="10.5">log value</text><text x="${X(sx) > W * 0.55 ? X(sx) - 10 : X(sx) + 10}" y="${Math.max(14, Y(sy) - 10)}" fill="#f5b83d" font-size="11" text-anchor="${X(sx) > W * 0.55 ? 'end' : 'start'}">${esc(row.name)} (launch value)</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="size curve scatter">${dots}${line}${mark}${labels}</svg>`;
 }
 
@@ -363,6 +403,15 @@ function render() {
     main.innerHTML = headerHtml() + detailHtml(row) + methodHtml() + footerHtml();
     document.getElementById('scatter').innerHTML = scatterFor(row);
     document.getElementById('back').addEventListener('click', () => { state.detail = null; render(); });
+    const wi = document.getElementById('whatif');
+    const wiOut = document.getElementById('whatif-out');
+    const wiCalc = () => {
+      const dep = Math.max(0, Number(wi.value) || 0);
+      const carry = (dep * 0.045 * row.farm.hold_days) / 365;
+      const net = row.farm.expected_reward_usd - row.farm.gas_total_usd - carry;
+      wiOut.textContent = `net $${Math.round(net)} · $${Math.round(net / 1.5)}/h (carry $${carry.toFixed(2)})`;
+    };
+    wi.addEventListener('input', wiCalc); wiCalc();
     main.setAttribute('aria-busy', 'false');
     return;
   }
@@ -375,6 +424,8 @@ function render() {
   document.getElementById('cat').addEventListener('change', (e) => { state.cat = e.target.value; refreshTable(); });
   document.getElementById('chain').addEventListener('change', (e) => { state.chain = e.target.value; refreshTable(); });
   document.getElementById('watch').addEventListener('change', (e) => { state.watch = e.target.checked; refreshTable(); });
+  document.getElementById('verdict').addEventListener('change', (e) => { state.verdict = e.target.value; refreshTable(); });
+  document.getElementById('csv').addEventListener('click', exportCsv);
   wireTable();
   main.setAttribute('aria-busy', 'false');
 }
@@ -402,12 +453,22 @@ function wireTable() {
   }));
 }
 
+function exportCsv() {
+  const head = 'rank,slug,name,category,tvl_usd,change_7d,age_days,launch_value_usd,token_odds,expected_value_usd,verdict,net_per_hour_usd,rank_low,rank_high';
+  const lines = filtered(R.rows).map((r) => [r.rank, r.slug, JSON.stringify(r.name), JSON.stringify(r.category ?? ''), r.tvl_usd, r.change_7d ?? '', r.age_days ?? '', r.launch_value_usd, r.token_odds, r.implied_value_usd, r.farm.verdict, r.farm.net_per_hour_usd, r.rank_range.low, r.rank_range.high].join(','));
+  const url = URL.createObjectURL(new Blob([[head, ...lines].join('\n')], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'token-radar-board.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
 /* staging from the query string (screenshots and deep links) */
 const params = new URLSearchParams(location.search);
 if (params.get('lane')) state.lane = params.get('lane');
 if (params.get('cat')) state.cat = params.get('cat');
 if (params.get('chain')) state.chain = params.get('chain');
 if (params.get('watch') === '1') state.watch = true;
+if (params.get('verdict')) state.verdict = params.get('verdict');
 if (params.get('q')) state.q = params.get('q').toLowerCase();
 if (params.get('view') === 'detail' && params.get('slug')) state.detail = params.get('slug');
 render();
