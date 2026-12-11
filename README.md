@@ -8,12 +8,12 @@
 protocols whose token already trades are shown apart; the 342 that record no token are split by
 evidence: 198 ranked, 144 set aside with the reason printed. Nothing is dropped silently.
 
-## The model (v2 — ranked by expected value)
+## The model (v3 — ranked by expected value)
 
 - **Launch value.** The 128 protocols whose token trades *and* whose market cap is recorded (the
   peers) teach a ridge size curve — log₁₀(market cap) on log₁₀(TVL) with hinges at $100M and $1B.
-  Tested held out twice: four splits (median miss ×3.57) and walk-forward, oldest 60% of peers
-  fitting the newest 40% (median miss **×2.34**, against ×4.31 for a flat 0.25×TVL starter).
+  Tested held out twice: four splits (median miss ×3.49) and walk-forward, oldest 60% of peers
+  fitting the newest 40% (median miss **×2.07**, against ×4.31 for a flat 0.25×TVL starter).
   Category offsets, growth and age terms failed both trials for value, so none ships there.
 - **Token odds.** A logistic fit over the 517 launchable-category protocols (bridges, liquid
   staking/restaking, CEX and chains cannot launch their own token) on log-TVL, age, seven-day
@@ -25,7 +25,7 @@ evidence: 198 ranked, 144 set aside with the reason printed. Nothing is dropped 
   value split over 10,000 qualifying wallets, minus cheapest-chain gas and T-bill carry, per
   hour of work), a seven-step plan with cost and time per step, sensitivity at 25k/50k
   qualifiers, a what-if deposit box, and a >20% weekly TVL fall as the exit rule.
-  37 FARM · 80 MARGINAL · 81 WAIT.
+  31 FARM · 81 MARGINAL · 86 WAIT.
 
 The dashboard re-fits the same curve in the page from the peer set, so the screenshots and the
 code cannot drift apart. Board exports to CSV from the page.

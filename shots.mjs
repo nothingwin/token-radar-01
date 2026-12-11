@@ -34,7 +34,8 @@ try {
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/detail.png') });
 
-  await page.goto(`${base}?verdict=FARM`, { waitUntil: 'networkidle' });
+  // filtered view = set-aside lane: every excluded protocol named with its reason (coverage proof)
+  await page.goto(`${base}?lane=aside`, { waitUntil: 'networkidle' });
   await page.waitForSelector('tbody tr');
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/filtered.png') });

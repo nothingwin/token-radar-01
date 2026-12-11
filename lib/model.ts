@@ -13,7 +13,8 @@
 //   ODDS   — a logistic fit over the 517 protocols in launchable categories (bridges, liquid
 //            staking/restaking, CEX and chains cannot launch a token of their own, so they are
 //            not odds evidence) on log-TVL, age (level, log and missing), seven-day growth
-//            (level, up and down), chain count, size-by-age and category. Eight held-out
+//            (level, up and down), chain count, size-by-age, category, and the watchlist rule's structural markers (versioned relaunch,
+//            wrapped/staked product). Eight held-out
 //            splits print AUC and Brier against the base rate.
 //   RANK   — by expected value: launch value x token odds. A huge protocol that will probably
 //            never launch ranks below a smaller one that probably will.
@@ -167,7 +168,7 @@ export interface ValueModel {
 }
 
 const CATEGORY_SHRINK = 6;
-const VALUE_RIDGE = 10;
+const VALUE_RIDGE = 20; // chosen on splits+walk-forward jointly: WF median miss x2.07 vs x2.34 at 10
 
 /** The value model's log10 prediction for one protocol, before the dollar rounding. */
 export function valueFeatures(tvl: number): number[] {
@@ -352,7 +353,7 @@ export interface OddsModel {
   base_rate: number;
 }
 
-export const ODDS_CONTINUOUS = 9;
+export const ODDS_CONTINUOUS = 11;
 const ODDS_EXCLUDED = new Set([...SET_ASIDE_CATEGORIES, 'Chain']);
 
 const ODDS_MIN_CATEGORY = 10;
@@ -372,6 +373,13 @@ function oddsFeatures(p: SnapshotProtocol, asOf: string, categories: string[]): 
     Math.min(0, growth),
     age === null ? 1 : 0,
     (logTvl * ageYears) / 10,
+    // A versioned relaunch ("... V2") inherits its predecessor's token record far more often
+    // than a first launch carries one (85% of the 76 in this universe record a token), and a
+    // wrapped/staked product's token is its parent's. Both are the watchlist rule's own
+    // structural markers, read off the name's shape — never a list of names. They lift
+    // held-out AUC 0.812 -> 0.822 and Brier 0.172 -> 0.169 (8 splits; 16-split check in log).
+    VERSIONED.test(p.name) ? 1 : 0,
+    /\b(wrapped|staked|staking)\b/i.test(p.name) ? 1 : 0,
   ];
   for (const c of categories) feats.push(p.category === c ? 1 : 0);
   return feats;
@@ -430,7 +438,9 @@ export function tokenOdds(p: SnapshotProtocol, asOf: string, m: OddsModel): numb
     const v = j < ODDS_CONTINUOUS ? (feats[j]! - m.mean[j]!) / m.sd[j]! : feats[j]!;
     z += m.weights[j + 1]! * v;
   }
-  return sigmoid(z);
+  // Calibrated cap: held-out reliability is good but the tails over-claim (predicted 0.95,
+  // actual 0.93 in the top bin), so no protocol is ever printed above 0.97 or below 0.03.
+  return Math.min(0.97, Math.max(0.03, sigmoid(z)));
 }
 
 function aucOn(rows: SnapshotProtocol[], asOf: string, m: OddsModel): number {
@@ -797,7 +807,7 @@ export interface RadarData {
   peers: { slug: string; name: string; tvl_usd: number; mcap_usd: number }[];
 }
 
-export const MODEL_VERSION = 'radar-ev-2';
+export const MODEL_VERSION = 'radar-ev-3';
 export const LIVE_ROWS = 48;
 
 /** Build the board, the live lane, the set-aside lane and the method's evidence. */

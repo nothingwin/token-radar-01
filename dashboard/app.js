@@ -92,7 +92,7 @@ function fitSizeCurve() {
   const coef = ridgeSolve(
     peers.map((p) => valueFeatures(p.tvl_usd)),
     peers.map((p) => Math.log10(p.mcap_usd)),
-    10,
+    20, // same ridge lambda as main.ts (VALUE_RIDGE), chosen on splits + walk-forward
   );
   return { coef };
 }
@@ -170,9 +170,13 @@ function methodHtml() {
     <p><b>Token odds.</b> A logistic fit over the <b>${o.universe} launchable-category</b> protocols — bridges, liquid
     staking/restaking, exchange venues and chains cannot launch a token of their own, so they are not odds
     evidence — on log-TVL, age (level, log, missing), seven-day growth (level, up, down), chain count,
-    size-by-age and category. Eight held-out splits: <b>AUC ${aucMean}</b>, <b>Brier ${o.brier}</b> against
+    size-by-age, category, and the watchlist rule's structural markers — a versioned relaunch
+    ("… V2") inherits its predecessor's token record, a wrapped/staked product's token is its parent's.
+    Eight held-out splits: <b>AUC ${aucMean}</b>, <b>Brier ${o.brier}</b> against
     ${(o.base_rate * (1 - o.base_rate)).toFixed(3)} for always guessing the ${(o.base_rate * 100).toFixed(0)}% base rate.
-    Odds are how often a record like this already carries a token, not a promise one is coming.</p>
+    Odds are capped at 0.03–0.97: held-out reliability is good, but the tails over-claim (top bin
+    predicted 0.95, actual 0.93), so nothing prints as a near-certainty. Odds are how often a record
+    like this already carries a token, not a promise one is coming.</p>
     <p><b>Rank = expected value.</b> Launch value × token odds. A huge protocol that will probably never launch
     ranks below a smaller one that probably will. Rank ranges are 90% intervals from ${R.stats.bootstrap_draws}
     bootstrap <i>refits</i> of the curve (peers resampled, curve refitted, board re-ranked).</p>
@@ -281,7 +285,7 @@ function boardHtml() {
       <td>${money(r.launch_value_usd)}</td>
       <td><span class="oddsbar"><i style="width:${Math.round(r.token_odds * 100)}%"></i></span>${r.token_odds.toFixed(2)}</td>
       <td><b>${money(r.implied_value_usd)}</b></td>
-      <td>${verdictBadge(r)} <span class="range">$${Math.round(r.farm.net_per_hour_usd)}/h</span></td>
+      <td>${verdictBadge(r)} <span class="range">${r.farm.verdict === 'WAIT' && r.change_7d !== null && r.change_7d < -20 ? 'exit rule: 7d break' : `$${Math.round(r.farm.net_per_hour_usd)}/h`}</span></td>
       <td class="range">#${r.rank_range.low}–${r.rank_range.high}</td>
     </tr>`).join('');
   return `<table>
@@ -391,8 +395,12 @@ function scatterFor(row) {
   const dots = pts.map((p) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="2.6" fill="#41546b"/>`).join('');
   const line = `<line x1="${X(x0).toFixed(1)}" y1="${Y(curveLog(10 ** x0)).toFixed(1)}" x2="${X(x1).toFixed(1)}" y2="${Y(curveLog(10 ** x1)).toFixed(1)}" stroke="#3ddc84" stroke-width="1.6"/>`;
   const mark = `<circle cx="${X(sx).toFixed(1)}" cy="${Y(sy).toFixed(1)}" r="6" fill="none" stroke="#f5b83d" stroke-width="2.4"/><circle cx="${X(sx).toFixed(1)}" cy="${Y(sy).toFixed(1)}" r="2.2" fill="#f5b83d"/>`;
-  const labels = `<text x="${padL}" y="${H - 8}" fill="#5b6a77" font-size="10.5">log TVL →</text><text x="6" y="${padT + 8}" fill="#5b6a77" font-size="10.5">log value</text><text x="${X(sx) > W * 0.55 ? X(sx) - 10 : X(sx) + 10}" y="${Math.max(14, Y(sy) - 10)}" fill="#f5b83d" font-size="11" text-anchor="${X(sx) > W * 0.55 ? 'end' : 'start'}">${esc(row.name)} (launch value)</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="size curve scatter">${dots}${line}${mark}${labels}</svg>`;
+  const ticks = [7, 8, 9, 10].filter((v) => v > x0 && v < x1).map((v) =>
+    `<line x1="${X(v).toFixed(1)}" y1="${padT}" x2="${X(v).toFixed(1)}" y2="${H - padB}" stroke="#1c2733"/><text x="${X(v).toFixed(1)}" y="${H - 16}" fill="#5b6a77" font-size="10" text-anchor="middle">TVL ${money(10 ** v)}</text>`).join('')
+    + [7, 8, 9].filter((v) => v > y0 && v < y1).map((v) =>
+    `<line x1="${padL}" y1="${Y(v).toFixed(1)}" x2="${W - padR}" y2="${Y(v).toFixed(1)}" stroke="#1c2733"/><text x="${padL - 4}" y="${(Y(v) + 3).toFixed(1)}" fill="#5b6a77" font-size="10" text-anchor="end">${money(10 ** v)}</text>`).join('');
+  const labels = `<text x="${padL}" y="${H - 4}" fill="#5b6a77" font-size="10.5">TVL (log) →</text><text x="6" y="${padT + 8}" fill="#5b6a77" font-size="10.5">value</text><text x="${X(sx) > W * 0.55 ? X(sx) - 10 : X(sx) + 10}" y="${Math.max(14, Y(sy) - 10)}" fill="#f5b83d" font-size="11" text-anchor="${X(sx) > W * 0.55 ? 'end' : 'start'}">${esc(row.name)} (launch value)</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="size curve scatter">${ticks}${dots}${line}${mark}${labels}</svg>`;
 }
 
 /* ---------- render + wiring ---------- */
