@@ -29,13 +29,15 @@ try {
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/board.png') });
 
+  await page.setViewportSize({ width: 1440, height: 1150 });
   await page.goto(`${base}?view=detail&slug=${encodeURIComponent(topSlug)}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.detail');
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/detail.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
 
-  // filtered view = set-aside lane: every excluded protocol named with its reason (coverage proof)
-  await page.goto(`${base}?lane=aside`, { waitUntil: 'networkidle' });
+  // filtered view = ranked board filtered to FARM verdicts (filter proof, still ranked by EV)
+  await page.goto(`${base}?verdict=FARM`, { waitUntil: 'networkidle' });
   await page.waitForSelector('tbody tr');
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/filtered.png') });

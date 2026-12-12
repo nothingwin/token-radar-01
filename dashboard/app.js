@@ -135,9 +135,11 @@ function headerHtml() {
     <span class="asof">snapshot ${esc(R.as_of)} · ranked by expected value = launch value × token odds</span>
   </div>
   <p class="lede"><b>${s.protocols} protocols accounted: ${s.ranked} ranked + ${s.set_aside} set aside + ${s.live} already trading.</b>
-  Launch value is a ridge size curve fitted on the ${s.peers} traded peers; odds are a logistic fit on the
-  ${s.odds.universe} launchable-category protocols. Every term was tested held out twice — splits and
-  walk-forward — and every row carries a costed farm verdict. Nothing is a hand-kept list.</p>
+  Value model, from the snapshot's own figures: launch value = ridge size curve on TVL, fitted on the
+  ${s.peers} traded peers; token odds = logistic fit on age without a token, seven-day growth, size and
+  category over the ${s.odds.universe} launchable protocols; expected value = launch value × odds.
+  Already-trading protocols are separated, never ranked. Every term was tested held out twice — splits
+  and walk-forward — and every ranked row carries a farm plan with cost and time per step.</p>
   <div class="stats">
     <div class="stat"><div class="v"><em>×${s.value.wf_med_miss}</em></div><div class="k">walk-forward median miss (starter ×${s.value.wf_starter_med_miss})</div></div>
     <div class="stat"><div class="v"><em>${aucMean}</em></div><div class="k">odds AUC, 8 held-out splits</div></div>
