@@ -615,6 +615,51 @@ const CATEGORY_ACTIONS: Record<string, CategoryAction> = {
     deepen: (n) => `Hold the asset through one full yield period on ${n} and claim the distribution when it lands`,
     weekly: 'one mint, claim or transfer between your own wallets',
   },
+  prediction: {
+    open: (n, c, k) => `Fund a wallet on ${c} with $${k} of USDC and take small positions in five liquid markets on ${n}, sized so no single market can wipe the stake`,
+    deepen: (n) => `Add one limit order on ${n} and leave it resting for a week, so the wallet shows maker activity as well as taker trades`,
+    weekly: 'one new market position or limit order',
+  },
+  payments: {
+    open: (n, c, k) => `Open a payment channel or account on ${n} on ${c} with $${k} and route ten small payments through it to a second wallet you control`,
+    deepen: (n) => `Receive payments back through ${n} on three different days, so the wallet shows two-way payment traffic`,
+    weekly: 'one payment sent and one received',
+  },
+  basis: {
+    open: (n, c, k) => `Deposit $${k} of USDC into ${n} on ${c} and hold the basis position it opens, keeping the hedge ratio the vault sets`,
+    deepen: (n) => `Claim the funding the position earned on ${n} once and redeposit it, so the wallet shows a funding cycle`,
+    weekly: 'one funding claim or rebalance',
+  },
+  collateral: {
+    open: (n, c, k) => `Deposit $${k} of ETH or a liquid staking token as collateral on ${n} on ${c} and delegate it to one operator`,
+    deepen: (n) => `Claim the rewards the delegation earned on ${n} once and redeposit them, so the wallet shows a rewards cycle`,
+    weekly: 'one rewards claim or operator check',
+  },
+  liquidity: {
+    open: (n, c, k) => `Deposit $${k} of USDC into a managed liquidity vault on ${n} on ${c} and keep the vault shares in the wallet`,
+    deepen: (n) => `Claim the fees the vault earned on ${n} once and redeposit them, so the wallet shows fee income as well as a deposit`,
+    weekly: 'one fee claim or range check',
+  },
+  leveraged: {
+    open: (n, c, k) => `Deposit $${k} of USDC into a leveraged farm on ${n} on ${c} at the lowest leverage tier it offers`,
+    deepen: (n) => `Claim the farm rewards on ${n} once and compound them, checking the position's health ratio stays above 1.5`,
+    weekly: 'one rewards claim and health check',
+  },
+  stablecoin: {
+    open: (n, c, k) => `Mint or buy $${k} of the stablecoin ${n} issues on ${c} and hold it in the wallet, then use it in one lending market`,
+    deepen: (n) => `Redeem a tenth of the holding through ${n} and remint it a week later, so the wallet shows both directions`,
+    weekly: 'one transfer, lend or redeem action',
+  },
+  chain: {
+    open: (n, c, k) => `Bridge $${k} of USDC to ${c} and make ten transactions in its largest apps, starting with ${n}'s own bridge or faucet page`,
+    deepen: (n, c) => `Deploy or mint one small contract or NFT on ${c} through ${n}'s tooling, so the wallet is not only a transfer wallet`,
+    weekly: 'three transactions in different apps',
+  },
+  insurance: {
+    open: (n, c, k) => `Buy cover on ${n} on ${c} for a position you hold, sized at $${k} for the longest term the premium allows`,
+    deepen: (n) => `Stake a small amount in ${n}'s underwriting pool as well, so the wallet shows both sides of the market`,
+    weekly: 'one cover renewal check or pool claim',
+  },
   generic: {
     open: (n, c, k) => `Deposit $${k} of USDC into ${n} on ${c} and keep the position open`,
     deepen: (n) => `Make a second, different kind of action on ${n} — a claim, a vote or an adjustment — so the wallet is not a one-transaction wallet`,
@@ -632,6 +677,15 @@ function actionFor(category: string | null): CategoryAction {
   if (c.includes('derivative') || c.includes('perpetual') || c.includes('options')) return CATEGORY_ACTIONS.derivatives!;
   if (c.includes('staking') || c.includes('restaking')) return CATEGORY_ACTIONS.staking!;
   if (c.includes('rwa')) return CATEGORY_ACTIONS.rwa!;
+  if (c.includes('prediction')) return CATEGORY_ACTIONS.prediction!;
+  if (c.includes('payment')) return CATEGORY_ACTIONS.payments!;
+  if (c.includes('basis')) return CATEGORY_ACTIONS.basis!;
+  if (c.includes('collateral') || c.includes('restaking')) return CATEGORY_ACTIONS.collateral!;
+  if (c.includes('liquidity')) return CATEGORY_ACTIONS.liquidity!;
+  if (c.includes('leveraged')) return CATEGORY_ACTIONS.leveraged!;
+  if (c.includes('stablecoin')) return CATEGORY_ACTIONS.stablecoin!;
+  if (c.includes('insurance')) return CATEGORY_ACTIONS.insurance!;
+  if (c === 'chain') return CATEGORY_ACTIONS.chain!;
   return CATEGORY_ACTIONS.generic!;
 }
 
@@ -661,8 +715,10 @@ export const FARM_HOURS = 1.5;
 export const TBILL_RATE = 0.045;
 
 export function farmEconomics(p: SnapshotProtocol, age: number | null, expectedValue: number): FarmEconomics {
+  // Farm on a main deployment: the cheapest of the first three chains the snapshot lists,
+  // never an exotic tail listing chosen only because its gas tier is low.
   const chain =
-    p.chains.length > 0 ? [...p.chains].sort((x, y) => gasFor(x) - gasFor(y) || (x < y ? -1 : 1))[0]! : 'its main chain';
+    p.chains.length > 0 ? [...p.chains.slice(0, 3)].sort((x, y) => gasFor(x) - gasFor(y) || (x < y ? -1 : 1))[0]! : 'its main chain';
   const capital = capitalFor(p.tvl_usd);
   const hold = holdDaysFor(age);
   const gasTotal = 6 * gasFor(chain);

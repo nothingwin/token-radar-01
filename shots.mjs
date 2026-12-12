@@ -36,11 +36,18 @@ try {
   await page.screenshot({ path: join(here, 'screenshots/detail.png') });
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // filtered view = ranked board filtered to FARM verdicts (filter proof, still ranked by EV)
-  await page.goto(`${base}?verdict=FARM`, { waitUntil: 'networkidle' });
+  // filtered view = FARM verdicts on Base, re-sorted by farm net per hour: different rows,
+  // different order, both dropdowns and the sort arrow visible (filter + sort proof)
+  await page.goto(`${base}?verdict=FARM&chain=Base&sort=net&dir=-1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('tbody tr');
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(here, 'screenshots/filtered.png') });
+
+  // fourth shot: the set-aside lane — every pre-token protocol not ranked, reason printed
+  await page.goto(`${base}?lane=aside`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('tbody tr');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(here, 'screenshots/lanes.png') });
   console.log('screenshots written for top slug', topSlug);
 } finally {
   await browser.close();

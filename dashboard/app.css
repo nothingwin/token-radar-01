@@ -143,3 +143,6 @@ footer .mono { font-family: var(--mono); }
 .detail h2 .badge{font-size:12px}
 .controls #csv{background:var(--panel-2);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
 .kv input{background:var(--panel-2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font-family:var(--mono)}
+
+.evbar{display:inline-block;width:52px;height:5px;background:#1a2230;border-radius:3px;vertical-align:middle;margin-right:7px}
+.evbar i{display:block;height:5px;background:var(--amber);border-radius:3px}

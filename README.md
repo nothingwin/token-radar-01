@@ -8,7 +8,7 @@
 protocols whose token already trades are shown apart; the 342 that record no token are split by
 evidence: 198 ranked, 144 set aside with the reason printed. Nothing is dropped silently.
 
-## The model (v3 — ranked by expected value)
+## The model (ranked by expected value)
 
 - **Launch value.** The 128 protocols whose token trades *and* whose market cap is recorded (the
   peers) teach a ridge size curve — log₁₀(market cap) on log₁₀(TVL) with hinges at $100M and $1B.
@@ -17,15 +17,15 @@ evidence: 198 ranked, 144 set aside with the reason printed. Nothing is dropped 
   Category offsets, growth and age terms failed both trials for value, so none ships there.
 - **Token odds.** A logistic fit over the 517 launchable-category protocols (bridges, liquid
   staking/restaking, CEX and chains cannot launch their own token) on log-TVL, age, seven-day
-  growth, chain count, size-by-age and category. Eight held-out splits: **AUC 0.812, Brier 0.172**
+  growth, chain count, size-by-age and category. Eight held-out splits: **AUC 0.822, Brier 0.168**
   against 0.241 for the base rate.
 - **Rank = expected value** (launch value × token odds), with 90% rank ranges from 200 bootstrap
   *refits* of the curve.
 - **Farm verdicts.** Every row: FARM / MARGINAL / WAIT from a stated scenario (5% of expected
-  value split over 10,000 qualifying wallets, minus cheapest-chain gas and T-bill carry, per
+  value split over 10,000 qualifying wallets, minus gas on the cheapest of its first three listed chains and T-bill carry, per
   hour of work), a seven-step plan with cost and time per step, sensitivity at 25k/50k
   qualifiers, a what-if deposit box, and a >20% weekly TVL fall as the exit rule.
-  31 FARM · 81 MARGINAL · 86 WAIT.
+  31 FARM · 79 MARGINAL · 88 WAIT.
 
 The dashboard re-fits the same curve in the page from the peer set, so the screenshots and the
 code cannot drift apart. Board exports to CSV from the page.

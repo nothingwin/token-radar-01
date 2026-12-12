@@ -124,11 +124,18 @@ function selfChecks() {
 
 /* ---------- header, stats, method, footer ---------- */
 
-function headerHtml() {
+function headerHtml(slim = false) {
   const s = R.stats;
   const aucMean = (s.odds.auc.reduce((a, b) => a + b, 0) / s.odds.auc.length).toFixed(3);
   const brierBase = (s.odds.base_rate * (1 - s.odds.base_rate)).toFixed(3);
   const checks = selfChecks().map((c) => `<span><span class="ok">${c.ok ? '✓' : '✗'}</span> ${esc(c.text)}</span>`).join('');
+  if (slim) {
+    return `
+  <div class="top">
+    <h1>Token Launch <span class="radar">Radar</span></h1>
+    <span class="asof">snapshot ${esc(R.as_of)} · ${s.protocols} protocols: ${s.ranked} ranked by expected value + ${s.set_aside} set aside + ${s.live} already trading · watchlist ${s.watchlist_covered}/${s.watchlist} · odds AUC ${aucMean} · walk-forward miss ×${s.value.wf_med_miss}</span>
+  </div>`;
+  }
   return `
   <div class="top">
     <h1>Token Launch <span class="radar">Radar</span></h1>
@@ -286,7 +293,7 @@ function boardHtml() {
       <td>${r.age_days === null ? '—' : `${r.age_days}d`}</td>
       <td>${money(r.launch_value_usd)}</td>
       <td><span class="oddsbar"><i style="width:${Math.round(r.token_odds * 100)}%"></i></span>${r.token_odds.toFixed(2)}</td>
-      <td><b>${money(r.implied_value_usd)}</b></td>
+      <td><span class="evbar"><i style="width:${Math.max(4, Math.round((Math.log10(r.implied_value_usd) - 4) * 22))}%"></i></span><b>${money(r.implied_value_usd)}</b></td>
       <td>${verdictBadge(r)} <span class="range">${r.farm.verdict === 'WAIT' && r.change_7d !== null && r.change_7d < -20 ? 'exit rule: 7d break' : `$${Math.round(r.farm.net_per_hour_usd)}/h`}</span></td>
       <td class="range">#${r.rank_range.low}–${r.rank_range.high}</td>
     </tr>`).join('');
@@ -351,7 +358,7 @@ function detailHtml(row) {
   <button class="back" id="back">← back to the board</button>
   <div class="detail">
     <h2>${row.watchlist ? '<span class="star">★</span> ' : ''}${esc(row.name)} ${verdictBadge(row)}</h2>
-    <div class="sub">${esc(row.slug)} · ${esc(row.category ?? 'uncategorised')} · ${esc(row.chains.join(', ') || 'no chains recorded')} · ${ageText(row.age_days)} · records no token · cheapest farm chain: ${esc(f.chain)}</div>
+    <div class="sub">${esc(row.slug)} · ${esc(row.category ?? 'uncategorised')} · ${esc(row.chains.join(', ') || 'no chains recorded')} · ${ageText(row.age_days)} · records no token · farm chain: ${esc(f.chain)} (cheapest of its first three listed)</div>
     <div class="tiles">
       <div class="stat"><div class="v"><em>#${row.rank}</em></div><div class="k">board rank (by EV)</div></div>
       <div class="stat"><div class="v">${money(row.launch_value_usd)}</div><div class="k">launch value if it launches</div></div>
@@ -373,7 +380,7 @@ function detailHtml(row) {
         <div class="kv"><span class="k">sensitivity: net at 25,000 / 50,000 qualifiers</span><span class="v">$${sens(25000)} / $${sens(50000)}</span></div>
         <h3 style="margin-top:12px">Rank range — ${s.bootstrap_draws} curve refits</h3>
         <div class="rangebar"><i style="left:${hi}%;width:${Math.max(1.5, lo - hi)}%"></i><b style="left:${((row.rank - 1) / totalRange) * 100}%"></b></div>
-        <div class="sub">bar: ranks #${row.rank_range.low}–${row.rank_range.high} · tick: rank #${row.rank} of ${totalRange}</div>
+        <div class="sub">bar: ranks #${row.rank_range.low}–${row.rank_range.high} · tick: rank #${row.rank} · scale #1 (left) to #${totalRange} (right)</div>
       </div>
       <div class="card">
         <h3>How to farm it — ${f.verdict}, $${f.capital_usd} deposit, ${f.hold_days}-day hold</h3>
@@ -410,7 +417,7 @@ function scatterFor(row) {
 function render() {
   if (state.detail) {
     const row = R.rows.find((r) => r.slug === state.detail) || R.rows[0];
-    main.innerHTML = headerHtml() + detailHtml(row) + methodHtml() + footerHtml();
+    main.innerHTML = headerHtml(true) + detailHtml(row) + methodHtml() + footerHtml();
     document.getElementById('scatter').innerHTML = scatterFor(row);
     document.getElementById('back').addEventListener('click', () => { state.detail = null; render(); });
     const wi = document.getElementById('whatif');
@@ -426,7 +433,7 @@ function render() {
     return;
   }
   const table = state.lane === 'ranked' ? boardHtml() : state.lane === 'live' ? liveHtml() : asideHtml();
-  main.innerHTML = headerHtml() + controlsHtml() + table + methodHtml() + footerHtml();
+  main.innerHTML = headerHtml(state.lane !== 'ranked') + controlsHtml() + table + methodHtml() + footerHtml();
   const rows = state.lane === 'ranked' ? filtered(R.rows) : state.lane === 'live' ? filtered(R.live) : filtered(R.aside);
   document.getElementById('count').textContent = `${rows.length} shown`;
   document.querySelectorAll('[data-lane]').forEach((b) => b.addEventListener('click', () => { state.lane = b.dataset.lane; render(); }));
@@ -480,5 +487,7 @@ if (params.get('chain')) state.chain = params.get('chain');
 if (params.get('watch') === '1') state.watch = true;
 if (params.get('verdict')) state.verdict = params.get('verdict');
 if (params.get('q')) state.q = params.get('q').toLowerCase();
+if (params.get('sort')) state.sort = params.get('sort');
+if (params.get('dir')) state.dir = Number(params.get('dir')) < 0 ? -1 : 1;
 if (params.get('view') === 'detail' && params.get('slug')) state.detail = params.get('slug');
 render();
