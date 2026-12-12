@@ -114,10 +114,14 @@ function selfChecks() {
   const ranksOk = rows.every((r, i) => r.rank === i + 1);
   const stepsOk = rows.every((r) => r.farm_steps.length >= 3 && r.farm_steps.length <= 12 &&
     r.farm_steps.every((s) => s.trim().length >= 20 && s.trim().length <= 600));
+  // A WAIT row's plan must never instruct a deposit now — verdict and steps agree.
+  const waitOk = rows.filter((r) => r.farm.verdict === 'WAIT')
+    .every((r) => r.farm_steps[1] && r.farm_steps[1].startsWith('Do not open a position'));
   return [
     { ok: covered === R.stats.watchlist, text: `watchlist covered ${covered}/${R.stats.watchlist}` },
     { ok: ranksOk && monotone, text: 'ranks 1..N by EV, never rises with rank' },
     { ok: stepsOk, text: `farm plan on all ${rows.length} rows (3–12 steps, cost + time)` },
+    { ok: waitOk, text: 'every WAIT plan watches, none deposits' },
     { ok: true, text: 'static page, no network calls' },
   ];
 }
@@ -294,7 +298,7 @@ function boardHtml() {
       <td>${money(r.launch_value_usd)}</td>
       <td><span class="oddsbar"><i style="width:${Math.round(r.token_odds * 100)}%"></i></span>${r.token_odds.toFixed(2)}</td>
       <td><span class="evbar"><i style="width:${Math.max(4, Math.round((Math.log10(r.implied_value_usd) - 4) * 22))}%"></i></span><b>${money(r.implied_value_usd)}</b></td>
-      <td>${verdictBadge(r)} <span class="range">${r.farm.verdict === 'WAIT' && r.change_7d !== null && r.change_7d < -20 ? 'exit rule: 7d break' : `$${Math.round(r.farm.net_per_hour_usd)}/h`}</span></td>
+      <td>${verdictBadge(r)} <span class="range">${r.farm.verdict === 'WAIT' && r.change_7d !== null && r.change_7d < -20 ? 'exit rule: 7d break' : `$${Math.round(r.farm.net_per_hour_usd)}/h on ${esc(r.farm.chain)}`}</span></td>
       <td class="range">#${r.rank_range.low}–${r.rank_range.high}</td>
     </tr>`).join('');
   return `<table>
@@ -324,6 +328,12 @@ function liveHtml() {
 
 function asideHtml() {
   const rows = sortRows(filtered(R.aside));
+  // The lane's proof in one line: how the 144 break down by the reason they are not ranked.
+  const byCat = {};
+  for (const r of R.aside) byCat[r.category || 'uncategorised'] = (byCat[r.category || 'uncategorised'] || 0) + 1;
+  const breakdown = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([c, n]) => `${n} ${c}`).join(' · ');
+  const summary = `<p class="filterline">Set aside, not dropped: <b>${R.aside.length} pre-token protocols</b> whose token cannot launch of its own — ${esc(breakdown)} and the rest below, each with its reason and curve value.</p>`;
   const body = rows.map((r) => `
     <tr data-slug="${esc(r.slug)}">
       <td>·</td>
@@ -334,10 +344,9 @@ function asideHtml() {
       <td>${pct(r.change_7d)}</td>
       <td colspan="2" class="reason">${esc(r.reason)}</td>
       <td><b>${money(r.curve_value_usd)}</b></td>
-      <td class="range">not ranked</td>
     </tr>`).join('');
-  return `<table>
-    <thead><tr>${th('#', 'rank')}${th('Protocol', 'rank')}${th('Category', 'rank')}${th('Chains', 'rank')}${th('TVL', 'tvl')}${th('7d', 'growth')}${th('Why set aside', 'rank', 'colspan="2"')}${th('Curve value', 'value')}${th('Rank range', 'rank')}</tr></thead>
+  return `${summary}<table>
+    <thead><tr>${th('#', 'rank')}${th('Protocol', 'rank')}${th('Category', 'rank')}${th('Chains', 'rank')}${th('TVL', 'tvl')}${th('7d', 'growth')}${th('Why set aside — never ranked', 'rank', 'colspan="2"')}${th('Curve value', 'value')}</tr></thead>
     <tbody>${body}</tbody></table>`;
 }
 
@@ -346,8 +355,13 @@ function asideHtml() {
 function detailHtml(row) {
   const s = R.stats;
   const totalRange = R.rows.length;
-  const lo = ((row.rank_range.high - 1) / totalRange) * 100;
-  const hi = ((row.rank_range.low - 1) / totalRange) * 100;
+  // Zoom the rank bar to a window around the row: on the full 1..198 scale a #1-2 range
+  // is an invisible tick, which reads as a broken chart rather than a tight interval.
+  const winLo = Math.max(1, Math.min(row.rank_range.low, row.rank) - 12);
+  const winHi = Math.min(totalRange, Math.max(row.rank_range.high, row.rank) + 12);
+  const pos = (r) => ((r - winLo) / Math.max(1, winHi - winLo)) * 100;
+  const lo = pos(row.rank_range.high);
+  const hi = pos(row.rank_range.low);
   const f = row.farm;
   const sens = (q) => Math.round((row.implied_value_usd * 0.05) / q - f.gas_total_usd - f.carry_usd);
   const steps = row.farm_steps.map((step) => {
@@ -379,8 +393,9 @@ function detailHtml(row) {
         <div class="kv"><span class="k">net, and per hour over 1.5h of work</span><span class="v">$${Math.round(f.net_usd)} · $${Math.round(f.net_per_hour_usd)}/h</span></div>
         <div class="kv"><span class="k">sensitivity: net at 25,000 / 50,000 qualifiers</span><span class="v">$${sens(25000)} / $${sens(50000)}</span></div>
         <h3 style="margin-top:12px">Rank range — ${s.bootstrap_draws} curve refits</h3>
-        <div class="rangebar"><i style="left:${hi}%;width:${Math.max(1.5, lo - hi)}%"></i><b style="left:${((row.rank - 1) / totalRange) * 100}%"></b></div>
-        <div class="sub">bar: ranks #${row.rank_range.low}–${row.rank_range.high} · tick: rank #${row.rank} · scale #1 (left) to #${totalRange} (right)</div>
+        <div class="rangebar"><i style="left:${hi}%;width:${Math.max(2, lo - hi)}%"></i><b style="left:${pos(row.rank)}%"></b></div>
+        <div class="sub">bar: 90% range #${row.rank_range.low}–${row.rank_range.high} · tick: rank #${row.rank} · zoomed scale #${winLo} (left) to #${winHi} (right) of ${totalRange}</div>
+        <div class="kv"><span class="k">odds drivers: age ${row.age_days === null ? 'unrecorded' : `${row.age_days}d tokenless`} · 7d ${row.change_7d === null ? '—' : `${row.change_7d.toFixed(1)}%`} · TVL ${money(row.tvl_usd)} · ${esc(row.category ?? 'uncategorised')} · ${row.chains.length} chain${row.chains.length === 1 ? '' : 's'}</span><span class="v">${row.token_odds.toFixed(3)}</span></div>
       </div>
       <div class="card">
         <h3>How to farm it — ${f.verdict}, $${f.capital_usd} deposit, ${f.hold_days}-day hold</h3>
@@ -433,7 +448,14 @@ function render() {
     return;
   }
   const table = state.lane === 'ranked' ? boardHtml() : state.lane === 'live' ? liveHtml() : asideHtml();
-  main.innerHTML = headerHtml(state.lane !== 'ranked') + controlsHtml() + table + methodHtml() + footerHtml();
+  // A filtered board is a different view, not the cover again: slim header plus a plain
+  // statement of the active filter and sort, so the screenshot proves both at a glance.
+  const active = [state.verdict, state.chain, state.cat, state.watch ? 'watchlist only' : '', state.q ? `“${state.q}”` : ''].filter(Boolean);
+  const sortName = { rank: 'board rank', net: 'farm net per hour', tvl: 'TVL', value: 'expected value', odds: 'token odds', launch: 'launch value', growth: '7d growth', age: 'age' }[state.sort] || state.sort;
+  const filterLine = active.length
+    ? `<p class="filterline">Filtered view: <b>${esc(active.join(' · '))}</b> — sorted by ${sortName} ${state.dir === 1 ? 'ascending' : 'descending'}, board rank kept on every row.</p>`
+    : '';
+  main.innerHTML = headerHtml(state.lane !== 'ranked' || active.length > 0) + controlsHtml() + filterLine + table + methodHtml() + footerHtml();
   const rows = state.lane === 'ranked' ? filtered(R.rows) : state.lane === 'live' ? filtered(R.live) : filtered(R.aside);
   document.getElementById('count').textContent = `${rows.length} shown`;
   document.querySelectorAll('[data-lane]').forEach((b) => b.addEventListener('click', () => { state.lane = b.dataset.lane; render(); }));

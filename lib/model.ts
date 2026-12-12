@@ -660,6 +660,41 @@ const CATEGORY_ACTIONS: Record<string, CategoryAction> = {
     deepen: (n) => `Stake a small amount in ${n}'s underwriting pool as well, so the wallet shows both sides of the market`,
     weekly: 'one cover renewal check or pool claim',
   },
+  btc: {
+    open: (n, c, k) => `Mint or buy $${k} of the BTC wrapper ${n} issues on ${c} and hold it in the wallet, then lend a tenth of it in one money market`,
+    deepen: (n) => `Redeem a tenth of the wrapper through ${n} and remint it a week later, so the wallet shows both directions of the peg`,
+    weekly: 'one mint, redeem or lend action',
+  },
+  cedefi: {
+    open: (n, c, k) => `Open an account on ${n}, fund it with $${k} of USDC on ${c}, and turn on its earn or yield product so the balance is working, not idle`,
+    deepen: (n) => `Make one withdrawal back to your own wallet from ${n} and redeposit it a week later, so the account shows two-way traffic`,
+    weekly: 'one deposit, withdrawal or earn adjustment',
+  },
+  card: {
+    open: (n, c, k) => `Open the ${n} card account, load $${k} of USDC on ${c}, and make three small real purchases so the card shows spend, not just a balance`,
+    deepen: (n) => `Route one recurring bill through the ${n} card and top the balance back up, so the account shows a full spend-and-refill cycle`,
+    weekly: 'one card purchase or top-up',
+  },
+  index: {
+    open: (n, c, k) => `Buy $${k} of the index token ${n} issues on ${c} and hold it, then check its rebalance page so the wallet is tied to a rebalance event`,
+    deepen: (n) => `Sell a tenth of the index through ${n} after a rebalance and buy it back a week later, so the wallet shows both sides`,
+    weekly: 'one buy, sell or rebalance check',
+  },
+  otc: {
+    open: (n, c, k) => `Post one small OTC quote on ${n} on ${c} sized at $${k} and settle it if it fills, keeping the quote live for a week`,
+    deepen: (n) => `Fill one other wallet's small quote on ${n} as the taker, so the wallet shows maker and taker flow`,
+    weekly: 'one quote posted, filled or repriced',
+  },
+  governance: {
+    open: (n, c, k) => `Stake or lock $${k} of the governance asset ${n} runs on ${c} and vote on the first live proposal, so the wallet has a vote on record`,
+    deepen: (n) => `Delegate the vote once on ${n} and claim any incentive the delegation earns, so the wallet shows the full governance cycle`,
+    weekly: 'one vote, delegation check or incentive claim',
+  },
+  farm: {
+    open: (n, c, k) => `Deposit $${k} of USDC into the highest-TVL pool ${n} lists on ${c} and stake the LP receipt in its farm`,
+    deepen: (n) => `Harvest the farm rewards on ${n} once and compound half back into the pool, so the wallet shows a harvest cycle`,
+    weekly: 'one harvest, compound or pool check',
+  },
   generic: {
     open: (n, c, k) => `Deposit $${k} of USDC into ${n} on ${c} and keep the position open`,
     deepen: (n) => `Make a second, different kind of action on ${n} — a claim, a vote or an adjustment — so the wallet is not a one-transaction wallet`,
@@ -669,13 +704,24 @@ const CATEGORY_ACTIONS: Record<string, CategoryAction> = {
 
 function actionFor(category: string | null): CategoryAction {
   const c = (category ?? '').toLowerCase();
+  // Order matters: collateral markets and restaking are delegation, not a CDP vault or
+  // plain staking; a dual-token stablecoin is a stablecoin before it is anything else.
+  if (c.includes('collateral') || c.includes('restaking')) return CATEGORY_ACTIONS.collateral!;
+  if (c.includes('stablecoin')) return CATEGORY_ACTIONS.stablecoin!;
+  if (c.includes('btc')) return CATEGORY_ACTIONS.btc!;
+  if (c.includes('cedefi')) return CATEGORY_ACTIONS.cedefi!;
+  if (c.includes('card')) return CATEGORY_ACTIONS.card!;
+  if (c.includes('index')) return CATEGORY_ACTIONS.index!;
+  if (c.includes('otc')) return CATEGORY_ACTIONS.otc!;
+  if (c.includes('governance')) return CATEGORY_ACTIONS.governance!;
+  if (c === 'farm') return CATEGORY_ACTIONS.farm!;
   if (c.includes('lend')) return CATEGORY_ACTIONS.lending!;
-  if (c.includes('cdp') || c.includes('collateral')) return CATEGORY_ACTIONS.cdp!;
+  if (c.includes('cdp')) return CATEGORY_ACTIONS.cdp!;
   if (c.includes('dex')) return CATEGORY_ACTIONS.dexs!;
   if (c.includes('bridge')) return CATEGORY_ACTIONS.bridge!;
   if (c.includes('yield') || c.includes('allocator') || c.includes('curator')) return CATEGORY_ACTIONS.yield!;
   if (c.includes('derivative') || c.includes('perpetual') || c.includes('options')) return CATEGORY_ACTIONS.derivatives!;
-  if (c.includes('staking') || c.includes('restaking')) return CATEGORY_ACTIONS.staking!;
+  if (c.includes('staking')) return CATEGORY_ACTIONS.staking!;
   if (c.includes('rwa')) return CATEGORY_ACTIONS.rwa!;
   if (c.includes('prediction')) return CATEGORY_ACTIONS.prediction!;
   if (c.includes('payment')) return CATEGORY_ACTIONS.payments!;
@@ -752,6 +798,22 @@ export function farmSteps(p: SnapshotProtocol, age: number | null, econ?: FarmEc
         `Verdict ${econ.verdict}: on the stated scenario (5% of expected value split over 10,000 qualifying wallets) this farm expects about ${money(Math.round(econ.expected_reward_usd))} against ${money(econ.gas_total_usd)} of gas and ${money(econ.carry_usd)} of T-bill carry — net ${money(Math.round(econ.net_usd))}, about ${money(Math.round(econ.net_per_hour_usd))} an hour. Cost: ${money(econ.gas_total_usd + econ.carry_usd)} all-in. Time: about 90 minutes of work over ${hold} days.`,
       ]
     : [];
+  // A WAIT verdict must not read as a deposit instruction: the plan is to watch for the
+  // trigger that flips it, with no capital committed until then.
+  if (econ?.verdict === 'WAIT') {
+    const broken = p.change_7d !== null && p.change_7d < -20;
+    const wait = [
+      ...verdictStep,
+      broken
+        ? `Do not open a position in ${p.name} yet: its TVL fell ${Math.abs(p.change_7d!).toFixed(1)}% in seven days, past the 20% exit rule, so any deposit now buys into a shrinking protocol. Cost: $0 committed. Time: 5 minutes to set the watch.`
+        : `Do not open a position in ${p.name} yet: on the stated scenario the expected reward does not cover gas and carry, so capital committed now works for less than nothing. Cost: $0 committed. Time: 5 minutes to set the watch.`,
+      `Watch trigger one: recheck ${p.name}'s TVL weekly and act only after two straight weeks without a fall of more than 5%, so the position opens into a stabilising protocol. Cost: $0, a page check. Time: 5 minutes a week.`,
+      `Watch trigger two: open ${p.name}'s own points or rewards page monthly; a published points program is the signal that qualifying activity has started being counted. Cost: $0, and never pay anyone to claim. Time: 10 minutes a month.`,
+      `If either trigger fires, re-run the verdict with the new TVL before depositing: the farm only starts when the scenario nets at least $15 an hour, the same bar every FARM row cleared. Cost: $0 until then. Time: 10 minutes.`,
+      `When it clears, farm it on ${chain} with ${money(capital)} for ${hold} days using the ${p.category ?? 'protocol'} playbook: ${action.open(p.name, chain, capital).charAt(0).toLowerCase()}${action.open(p.name, chain, capital).slice(1)}. Cost: ${money(capital)} of capital and about ${money(gas)} of gas, only after the trigger. Time: 15 minutes to set up.`,
+    ];
+    return wait.map((s) => (s.length > 600 ? `${s.slice(0, 596)}...` : s));
+  }
   const raw = [
     ...verdictStep,
     `Set up a fresh wallet that holds only the funds for this farm, and keep its seed phrase offline. Cost: under ${money(gas)} of gas for its first transaction. Time: 5 minutes.`,

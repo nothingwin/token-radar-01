@@ -35,9 +35,13 @@ Net at least $15/hour is FARM, positive is MARGINAL, the rest — and any protoc
 TVL fell more than 20% in seven days — is WAIT. Sensitivity at 25,000 and 50,000
 qualifiers is printed on every detail page, and the deposit is a what-if box the reader
 can change. Steps come from a category playbook (lending, CDP, DEX, prediction market,
-payments, basis, collateral, liquidity, leveraged farm, stablecoin, chain, insurance,
-RWA, yield, derivatives, staking, bridge), each step carrying its cost and its time.
-31 FARM, 79 MARGINAL, 88 WAIT.
+payments, basis, collateral and restaking delegation, liquidity, leveraged farm,
+stablecoin, BTC wrapper, CeDeFi, crypto card, index, OTC, governance, farm, chain,
+insurance, RWA, yield, derivatives, staking, bridge — every category on the board has
+its own, none falls back to a generic deposit), each step carrying its cost and its
+time. A WAIT row's plan never instructs a deposit: it states the two watch triggers
+(TVL stabilising, a published points program) and the bar the verdict must clear before
+capital moves. 31 FARM, 79 MARGINAL, 88 WAIT.
 
 ## The page
 

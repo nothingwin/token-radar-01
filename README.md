@@ -23,8 +23,10 @@ evidence: 198 ranked, 144 set aside with the reason printed. Nothing is dropped 
   *refits* of the curve.
 - **Farm verdicts.** Every row: FARM / MARGINAL / WAIT from a stated scenario (5% of expected
   value split over 10,000 qualifying wallets, minus gas on the cheapest of its first three listed chains and T-bill carry, per
-  hour of work), a seven-step plan with cost and time per step, sensitivity at 25k/50k
-  qualifiers, a what-if deposit box, and a >20% weekly TVL fall as the exit rule.
+  hour of work), a seven-step plan with cost and time per step from the protocol's own
+  category playbook (all 33 board categories covered, no generic fallback), sensitivity
+  at 25k/50k qualifiers, a what-if deposit box, and a >20% weekly TVL fall as the exit
+  rule. WAIT rows get a watch plan with named triggers, never a deposit instruction.
   31 FARM · 79 MARGINAL · 88 WAIT.
 
 The dashboard re-fits the same curve in the page from the peer set, so the screenshots and the

@@ -35,6 +35,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 18px 22px 30px; }
 .top .asof { color: var(--muted); font-family: var(--mono); font-size: 12px; }
 .lede { color: var(--muted); max-width: 1060px; margin: 6px 0 0; font-size: 13.5px; }
 .lede b { color: var(--ink); font-weight: 600; }
+.filterline { color: var(--muted); margin: 10px 0 0; font-size: 13.5px; }
+.filterline b { color: var(--signal); font-weight: 600; }
 
 /* stat + check strips */
 .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 8px; }
